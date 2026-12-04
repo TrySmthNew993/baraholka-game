@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BadgeDollarSign,
+  Briefcase,
   CheckCheck,
   RotateCcw,
   Send,
@@ -12,6 +13,7 @@ import type {
   ChoiceTone,
   Currency,
   DialogueChoice,
+  GameMode,
   Language,
   MarketplaceItem,
   NegotiationSession,
@@ -26,14 +28,22 @@ import {
 import {
   applyCustomOffer,
   applyDialogueChoice,
+  applyDynamicAction,
   buyAtCurrentPrice,
+  runInspectionOnSession,
 } from '../engine/negotiationEngine';
+import {
+  buildDynamicChoices,
+  getInspectionType,
+} from '../engine/proceduralEngine';
+import { InspectionCard } from './InspectionCard';
 
 interface ChatScreenProps {
   item: MarketplaceItem;
   session: NegotiationSession;
   lang: Language;
   currency: Currency;
+  mode: GameMode;
   onBack: () => void;
   onUpdateSession: (session: NegotiationSession) => void;
   onReplay: () => void;
@@ -89,6 +99,7 @@ export function ChatScreen({
   session,
   lang,
   currency,
+  mode,
   onBack,
   onUpdateSession,
   onReplay,
@@ -97,21 +108,26 @@ export function ChatScreen({
   const [isTyping, setIsTyping] = useState(false);
   const [showOfferDrawer, setShowOfferDrawer] = useState(false);
   const [offerDisplayAmount, setOfferDisplayAmount] = useState(() =>
-    uahToCurrency(Math.round(session.currentPriceUah * 0.8), currency)
+    uahToCurrency(Math.round(session.currentPriceUah * 0.85), currency)
   );
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<number | null>(null);
 
   const currentNode = item.dialogue[session.currentNodeId];
+  const hasScriptedChoices = Boolean(currentNode?.choices && currentNode.choices.length > 0);
+  const dynamicChoices = hasScriptedChoices
+    ? []
+    : buildDynamicChoices(item, session);
+
   const isFinished = session.status === 'finished';
   const mood = getMoodInfo(session.patience, lang);
+  const inspectionType = getInspectionType(item.category);
 
-  // Sync slider bounds when currency or seller's asking price changes
   const maxOfferDisplay = uahToCurrency(session.currentPriceUah, currency);
   const minOfferDisplay = Math.max(
     1,
-    uahToCurrency(Math.round(item.priceUah * 0.35), currency)
+    uahToCurrency(Math.round(item.priceUah * 0.45), currency)
   );
   const stepDisplay = getOfferStep(item.priceUah, currency);
 
@@ -121,7 +137,7 @@ export function ChatScreen({
         minOfferDisplay,
         Math.min(
           maxOfferDisplay,
-          uahToCurrency(Math.round(session.currentPriceUah * 0.82), currency)
+          uahToCurrency(Math.round(session.currentPriceUah * 0.85), currency)
         )
       )
     );
@@ -142,7 +158,6 @@ export function ChatScreen({
     sellerReplies: NegotiationSession['messages']
   ) => {
     setShowOfferDrawer(false);
-    // Show player message immediately, keep active while seller "types"
     onUpdateSession({
       ...immediateSession,
       status: 'active',
@@ -150,7 +165,7 @@ export function ChatScreen({
     });
     setIsTyping(true);
 
-    const delay = 520 + Math.floor(Math.random() * 380);
+    const delay = 480 + Math.floor(Math.random() * 380);
     timerRef.current = window.setTimeout(() => {
       setIsTyping(false);
       onUpdateSession({
@@ -160,14 +175,33 @@ export function ChatScreen({
     }, delay);
   };
 
-  const handleSelectChoice = (choice: DialogueChoice) => {
+  const handleSelectScriptedChoice = (choice: DialogueChoice) => {
     if (isTyping || isFinished) return;
     const { updatedSession, sellerReplies } = applyDialogueChoice(
       item,
       session,
-      choice
+      choice,
+      mode
     );
     commitTurnWithDelay(updatedSession, sellerReplies);
+  };
+
+  const handleSelectDynamicChoice = (
+    choice: ReturnType<typeof buildDynamicChoices>[number]
+  ) => {
+    if (isTyping || isFinished) return;
+    const { updatedSession, sellerReplies } = applyDynamicAction(
+      item,
+      session,
+      { kind: choice.kind, playerMessage: choice.playerMessage },
+      mode
+    );
+    commitTurnWithDelay(updatedSession, sellerReplies);
+  };
+
+  const handleRunInspection = () => {
+    if (isTyping || isFinished || session.inspectionDone) return;
+    onUpdateSession(runInspectionOnSession(item, session));
   };
 
   const handleSendOffer = () => {
@@ -177,14 +211,19 @@ export function ChatScreen({
       item,
       session,
       offerUah,
-      currency
+      currency,
+      mode
     );
     commitTurnWithDelay(updatedSession, sellerReplies);
   };
 
   const handleQuickBuy = () => {
     if (isTyping || isFinished) return;
-    const { updatedSession, sellerReplies } = buyAtCurrentPrice(item, session);
+    const { updatedSession, sellerReplies } = buyAtCurrentPrice(
+      item,
+      session,
+      mode
+    );
     commitTurnWithDelay(updatedSession, sellerReplies);
   };
 
@@ -244,7 +283,6 @@ export function ChatScreen({
           </p>
         </div>
 
-        {/* Seller Mood / Patience Indicator */}
         <div
           className={`px-2 py-1 rounded-lg border text-[10.5px] font-bold flex flex-col items-end shrink-0 ${mood.pillClass}`}
         >
@@ -269,9 +307,14 @@ export function ChatScreen({
           className="w-11 h-11 rounded-lg object-cover shrink-0 bg-slate-200"
         />
         <div className="min-w-0 flex-1">
-          <p className="text-[12.5px] font-semibold text-slate-800 truncate">
-            {t(item.title, lang)}
-          </p>
+          <div className="flex items-center gap-1.5">
+            <p className="text-[12px] font-semibold text-slate-800 truncate">
+              {t(item.title, lang)}
+            </p>
+            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 shrink-0">
+              {t(UI.chat.stageLabel, lang)} {session.stage}
+            </span>
+          </div>
           <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
             <span className="text-[14px] font-black text-[#002f34]">
               {formatPrice(session.currentPriceUah, currency)}
@@ -308,7 +351,7 @@ export function ChatScreen({
           if (msg.sender === 'system') {
             return (
               <div key={msg.id} className="flex justify-center my-1">
-                <span className="bg-slate-300/60 text-slate-600 text-[11px] font-medium px-3 py-1 rounded-full text-center">
+                <span className="bg-slate-300/70 text-slate-700 text-[11px] font-medium px-3 py-1 rounded-xl text-center max-w-[92%]">
                   {t(msg.text, lang)}
                 </span>
               </div>
@@ -353,7 +396,6 @@ export function ChatScreen({
           );
         })}
 
-        {/* Seller Typing Bubble */}
         {isTyping && (
           <div className="flex justify-start animate-pop-in">
             <div className="bg-white border border-slate-200/70 rounded-2xl rounded-bl-sm px-4 py-3 flex items-center gap-1.5 shadow-xs">
@@ -364,7 +406,7 @@ export function ChatScreen({
           </div>
         )}
 
-        {/* Outcome Celebration / Result Card */}
+        {/* Outcome Card */}
         {isFinished && session.outcome && (
           <div className="pt-2 pb-1 animate-pop-in">
             <div
@@ -393,7 +435,6 @@ export function ChatScreen({
                 </div>
               </div>
 
-              {/* Outcome Numbers */}
               <div className="mt-3 pt-3 border-t border-black/5 grid grid-cols-2 gap-2">
                 <div className="bg-white/85 rounded-xl px-3 py-2">
                   <p className="text-[10.5px] text-slate-500 font-medium">
@@ -409,21 +450,32 @@ export function ChatScreen({
                 </div>
                 <div className="bg-white/85 rounded-xl px-3 py-2">
                   <p className="text-[10.5px] text-slate-500 font-medium flex items-center gap-1">
-                    <Sparkles className="w-3 h-3 text-emerald-600" />
-                    {t(UI.chat.savedLabel, lang)}
+                    {mode === 'career' ? (
+                      <Briefcase className="w-3 h-3 text-amber-600" />
+                    ) : (
+                      <Sparkles className="w-3 h-3 text-emerald-600" />
+                    )}
+                    {mode === 'career'
+                      ? t(UI.chat.commissionLabel, lang)
+                      : t(UI.chat.savedLabel, lang)}
                   </p>
                   <p className="text-[15px] font-black text-emerald-700">
-                    +{formatPrice(session.outcome.savedUah, currency)}
+                    +
+                    {formatPrice(
+                      mode === 'career'
+                        ? session.outcome.commissionEarnedUah ?? 0
+                        : session.outcome.savedUah,
+                      currency
+                    )}
                   </p>
                 </div>
               </div>
 
-              {/* Replay / Next Item Buttons */}
               <div className="mt-3 flex gap-2">
                 <button
                   type="button"
                   onClick={onReplay}
-                  className="flex-1 bg-white hover:bg-slate-50 active:scale-[0.98] transition text-slate-800 border border-slate-300 font-bold text-[12.5px] py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 bg-white hover:bg-slate-50 active:scale-[0.98] transition text-slate-800 border border-slate-300 font-bold text-[12px] py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>{t(UI.chat.replay, lang)}</span>
@@ -431,7 +483,7 @@ export function ChatScreen({
                 <button
                   type="button"
                   onClick={onBrowseMore}
-                  className="flex-1 bg-[#002f34] hover:bg-[#004148] active:scale-[0.98] transition text-white font-bold text-[12.5px] py-2.5 px-3 rounded-xl cursor-pointer"
+                  className="flex-1 bg-[#002f34] hover:bg-[#004148] active:scale-[0.98] transition text-white font-bold text-[12px] py-2.5 px-3 rounded-xl cursor-pointer"
                 >
                   {t(UI.chat.nextItem, lang)}
                 </button>
@@ -443,9 +495,9 @@ export function ChatScreen({
         <div ref={bottomRef} />
       </div>
 
-      {/* Bottom Interactive Choices / Custom Offer Drawer */}
+      {/* Bottom Interactive Choices, Inspection Mini-Game & Offer Drawer */}
       {!isFinished && (
-        <div className="bg-white border-t border-slate-200 px-3 pt-2.5 pb-3 shrink-0 shadow-[0_-4px_14px_rgba(0,0,0,0.05)]">
+        <div className="bg-white border-t border-slate-200 px-3 pt-2.5 pb-3 shrink-0 shadow-[0_-4px_14px_rgba(0,0,0,0.05)] max-h-[48%] overflow-y-auto">
           {showOfferDrawer ? (
             <div className="animate-pop-in">
               <div className="flex items-center justify-between mb-2">
@@ -456,7 +508,7 @@ export function ChatScreen({
                   <span className="text-[18px] font-black text-[#002f34]">
                     {currency === 'UAH'
                       ? `${offerDisplayAmount.toLocaleString('uk-UA')} ₴`
-                      : `€${offerDisplayAmount}`}
+                      : `€${offerDisplayAmount.toLocaleString('en-US')}`}
                   </span>
                   {offerDiscountPct > 0 && (
                     <span className="text-[11px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded">
@@ -476,9 +528,8 @@ export function ChatScreen({
                 className="w-full accent-[#002f34] h-2 bg-slate-200 rounded-lg cursor-pointer"
               />
 
-              {/* Quick Discount Preset Chips */}
               <div className="flex gap-1.5 mt-2 mb-2.5">
-                {[10, 20, 30, 45].map((pct) => {
+                {[8, 15, 22, 30].map((pct) => {
                   const target = Math.max(
                     minOfferDisplay,
                     uahToCurrency(
@@ -519,30 +570,62 @@ export function ChatScreen({
               </div>
             </div>
           ) : (
-            <div className="space-y-1.5">
-              {currentNode?.choices?.map((choice) => {
-                const style = TONE_STYLES[choice.tone];
-                return (
-                  <button
-                    key={choice.id}
-                    type="button"
-                    disabled={isTyping}
-                    onClick={() => handleSelectChoice(choice)}
-                    className="w-full text-left px-3 py-2.5 rounded-xl border border-slate-200 hover:border-[#002f34]/40 hover:bg-slate-50 active:scale-[0.99] transition flex items-start gap-2 cursor-pointer disabled:opacity-45"
-                  >
-                    <span
-                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border shrink-0 mt-0.5 ${style.badge}`}
-                    >
-                      {style.icon} {t(UI.tones[choice.tone], lang)}
-                    </span>
-                    <span className="text-[12.5px] font-semibold text-slate-800 leading-snug">
-                      {t(choice.label, lang)}
-                    </span>
-                  </button>
-                );
-              })}
+            <div>
+              {/* Interactive Category Inspection Mini-Game */}
+              <InspectionCard
+                type={inspectionType}
+                lang={lang}
+                done={session.inspectionDone}
+                finding={session.revealedFinding}
+                disabled={isTyping}
+                onRunInspection={handleRunInspection}
+              />
 
-              {currentNode?.allowOffer && (
+              <div className="space-y-1.5">
+                {hasScriptedChoices
+                  ? currentNode?.choices?.map((choice) => {
+                      const style = TONE_STYLES[choice.tone];
+                      return (
+                        <button
+                          key={choice.id}
+                          type="button"
+                          disabled={isTyping}
+                          onClick={() => handleSelectScriptedChoice(choice)}
+                          className="w-full text-left px-3 py-2 rounded-xl border border-slate-200 hover:border-[#002f34]/40 hover:bg-slate-50 active:scale-[0.99] transition flex items-start gap-2 cursor-pointer disabled:opacity-45"
+                        >
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border shrink-0 mt-0.5 ${style.badge}`}
+                          >
+                            {style.icon} {t(UI.tones[choice.tone], lang)}
+                          </span>
+                          <span className="text-[12.5px] font-semibold text-slate-800 leading-snug">
+                            {t(choice.label, lang)}
+                          </span>
+                        </button>
+                      );
+                    })
+                  : dynamicChoices.map((choice) => {
+                      const style = TONE_STYLES[choice.tone];
+                      return (
+                        <button
+                          key={choice.id}
+                          type="button"
+                          disabled={isTyping}
+                          onClick={() => handleSelectDynamicChoice(choice)}
+                          className="w-full text-left px-3 py-2 rounded-xl border border-slate-200 hover:border-[#002f34]/40 hover:bg-slate-50 active:scale-[0.99] transition flex items-start gap-2 cursor-pointer disabled:opacity-45"
+                        >
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border shrink-0 mt-0.5 ${style.badge}`}
+                          >
+                            {style.icon} {t(UI.tones[choice.tone], lang)}
+                          </span>
+                          <span className="text-[12.5px] font-semibold text-slate-800 leading-snug">
+                            {t(choice.label, lang)}
+                          </span>
+                        </button>
+                      );
+                    })}
+
                 <button
                   type="button"
                   disabled={isTyping}
@@ -552,7 +635,7 @@ export function ChatScreen({
                   <BadgeDollarSign className="w-4 h-4 text-[#23e5db]" />
                   <span>{t(UI.chat.makeOffer, lang)}</span>
                 </button>
-              )}
+              </div>
             </div>
           )}
         </div>

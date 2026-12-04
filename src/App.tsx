@@ -23,19 +23,22 @@ type ScreenState =
 export function App() {
   const {
     state,
+    activeProgress,
     setLanguage,
     setCurrency,
+    setMode,
     toggleFavorite,
     upsertSession,
-    resetAll,
+    resetCurrentMode,
   } = useGameState();
 
   const [screen, setScreen] = useState<ScreenState>({ type: 'tab', tab: 'feed' });
 
   const lang = state.language;
   const currency = state.currency;
+  const mode = state.mode;
 
-  const activeChatsCount = Object.values(state.sessions).filter(
+  const activeChatsCount = Object.values(activeProgress.sessions).filter(
     (s) => s.status === 'active'
   ).length;
 
@@ -44,15 +47,20 @@ export function App() {
   };
 
   const handleOpenChat = (item: MarketplaceItem, returnTab: TabId) => {
-    if (!state.sessions[item.id]) {
+    if (!activeProgress.sessions[item.id]) {
       upsertSession(createInitialSession(item));
     }
     setScreen({ type: 'chat', itemId: item.id, returnTab });
   };
 
   const handleBuyInstant = (item: MarketplaceItem, returnTab: TabId) => {
-    const base = state.sessions[item.id] ?? createInitialSession(item);
-    const { updatedSession, sellerReplies } = buyAtCurrentPrice(item, base);
+    const base =
+      activeProgress.sessions[item.id] ?? createInitialSession(item);
+    const { updatedSession, sellerReplies } = buyAtCurrentPrice(
+      item,
+      base,
+      mode
+    );
     upsertSession({
       ...updatedSession,
       messages: [...updatedSession.messages, ...sellerReplies],
@@ -66,28 +74,30 @@ export function App() {
 
   const toggleLanguage = () => setLanguage(lang === 'uk' ? 'en' : 'uk');
   const toggleCurrency = () => setCurrency(currency === 'UAH' ? 'EUR' : 'UAH');
+  const toggleMode = () => setMode(mode === 'free' ? 'career' : 'free');
 
   const showBottomTabs = screen.type === 'tab';
   const activeTab: TabId = screen.type === 'tab' ? screen.tab : screen.returnTab;
 
   return (
     <div className="min-h-[100dvh] w-full bg-slate-900 flex items-center justify-center sm:py-4">
-      {/* Mobile App Viewport Container */}
       <div className="w-full h-[100dvh] sm:h-[min(860px,94dvh)] sm:max-w-[430px] bg-[#f2f4f5] sm:rounded-[34px] sm:shadow-[0_24px_70px_rgba(0,0,0,0.55)] sm:border-[6px] sm:border-slate-800 overflow-hidden flex flex-col relative">
-        {/* Main Screen Content */}
         <main className="flex-1 min-h-0 overflow-hidden">
           {screen.type === 'tab' && screen.tab === 'feed' && (
             <MarketplaceFeed
               items={ALL_ITEMS}
               lang={lang}
               currency={currency}
-              favorites={state.favorites}
-              sessions={state.sessions}
-              totalSavedUah={state.totalSavedUah}
+              mode={mode}
+              careerCapitalUah={activeProgress.careerCapitalUah}
+              favorites={activeProgress.favorites}
+              sessions={activeProgress.sessions}
+              totalSavedUah={activeProgress.totalSavedUah}
               onSelectItem={(item) => handleSelectItem(item, 'feed')}
               onToggleFavorite={toggleFavorite}
               onToggleLanguage={toggleLanguage}
               onToggleCurrency={toggleCurrency}
+              onToggleMode={toggleMode}
             />
           )}
 
@@ -96,20 +106,23 @@ export function App() {
               items={ALL_ITEMS}
               lang={lang}
               currency={currency}
-              favorites={state.favorites}
-              sessions={state.sessions}
-              totalSavedUah={state.totalSavedUah}
+              mode={mode}
+              careerCapitalUah={activeProgress.careerCapitalUah}
+              favorites={activeProgress.favorites}
+              sessions={activeProgress.sessions}
+              totalSavedUah={activeProgress.totalSavedUah}
               favoritesOnly
               onSelectItem={(item) => handleSelectItem(item, 'favorites')}
               onToggleFavorite={toggleFavorite}
               onToggleLanguage={toggleLanguage}
               onToggleCurrency={toggleCurrency}
+              onToggleMode={toggleMode}
             />
           )}
 
           {screen.type === 'tab' && screen.tab === 'chats' && (
             <ChatsList
-              sessions={state.sessions}
+              sessions={activeProgress.sessions}
               itemsById={ITEMS_BY_ID}
               lang={lang}
               currency={currency}
@@ -120,11 +133,15 @@ export function App() {
 
           {screen.type === 'tab' && screen.tab === 'profile' && (
             <ProfileView
-              state={state}
+              lang={lang}
+              currency={currency}
+              mode={mode}
+              progress={activeProgress}
               totalItems={ALL_ITEMS.length}
               onSetLanguage={setLanguage}
               onSetCurrency={setCurrency}
-              onResetAll={resetAll}
+              onSetMode={setMode}
+              onResetCurrentMode={resetCurrentMode}
             />
           )}
 
@@ -133,8 +150,8 @@ export function App() {
               item={ITEMS_BY_ID[screen.itemId]}
               lang={lang}
               currency={currency}
-              isFavorite={state.favorites.includes(screen.itemId)}
-              session={state.sessions[screen.itemId]}
+              isFavorite={activeProgress.favorites.includes(screen.itemId)}
+              session={activeProgress.sessions[screen.itemId]}
               onBack={() => setScreen({ type: 'tab', tab: screen.returnTab })}
               onToggleFavorite={() => toggleFavorite(screen.itemId)}
               onStartChat={() =>
@@ -148,12 +165,13 @@ export function App() {
 
           {screen.type === 'chat' &&
             ITEMS_BY_ID[screen.itemId] &&
-            state.sessions[screen.itemId] && (
+            activeProgress.sessions[screen.itemId] && (
               <ChatScreen
                 item={ITEMS_BY_ID[screen.itemId]}
-                session={state.sessions[screen.itemId]}
+                session={activeProgress.sessions[screen.itemId]}
                 lang={lang}
                 currency={currency}
+                mode={mode}
                 onBack={() =>
                   setScreen({
                     type: 'detail',
@@ -168,14 +186,23 @@ export function App() {
             )}
         </main>
 
-        {/* Bottom Mobile Tab Navigation */}
         {showBottomTabs && (
           <nav className="bg-white border-t border-slate-200 px-2 py-1.5 grid grid-cols-4 shrink-0 pb-[max(0.4rem,env(safe-area-inset-bottom))]">
             {(
               [
                 { id: 'feed', icon: Store, label: UI.tabs.feed },
-                { id: 'favorites', icon: Heart, label: UI.tabs.favorites, badge: state.favorites.length },
-                { id: 'chats', icon: MessageCircle, label: UI.tabs.chats, badge: activeChatsCount },
+                {
+                  id: 'favorites',
+                  icon: Heart,
+                  label: UI.tabs.favorites,
+                  badge: activeProgress.favorites.length,
+                },
+                {
+                  id: 'chats',
+                  icon: MessageCircle,
+                  label: UI.tabs.chats,
+                  badge: activeChatsCount,
+                },
                 { id: 'profile', icon: User, label: UI.tabs.profile },
               ] as const
             ).map((tab) => {

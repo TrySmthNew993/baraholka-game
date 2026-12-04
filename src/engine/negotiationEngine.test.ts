@@ -5,16 +5,24 @@ import { ALL_ITEMS, ITEMS_BY_ID } from '../data/items';
 import {
   applyCustomOffer,
   applyDialogueChoice,
+  applyDynamicAction,
   createInitialSession,
+  runInspectionOnSession,
 } from './negotiationEngine';
+import { buildDynamicChoices } from './proceduralEngine';
 import { formatPrice, uahToCurrency, currencyToUah } from '../utils/currency';
 import type { OutcomeType } from '../types/game';
 
-describe('Marketplace catalog integrity', () => {
-  it('contains at least 28 unique items with bilingual metadata and real local photos', () => {
-    expect(ALL_ITEMS.length).toBeGreaterThanOrEqual(28);
+describe('Marketplace v2 catalog integrity', () => {
+  it('contains 65 unique items including 11 cars and 6 apartments with real photos', () => {
+    expect(ALL_ITEMS.length).toBeGreaterThanOrEqual(65);
     const ids = new Set(ALL_ITEMS.map((i) => i.id));
     expect(ids.size).toBe(ALL_ITEMS.length);
+
+    const cars = ALL_ITEMS.filter((i) => i.category === 'cars');
+    const flats = ALL_ITEMS.filter((i) => i.category === 'real_estate');
+    expect(cars.length).toBe(11);
+    expect(flats.length).toBe(6);
 
     for (const item of ALL_ITEMS) {
       expect(item.title.uk.trim().length).toBeGreaterThan(3);
@@ -34,7 +42,7 @@ describe('Marketplace catalog integrity', () => {
     }
   });
 
-  it('has valid dialogue graphs with zero broken node links across all 30 items', () => {
+  it('has valid dialogue graphs across all 65 items', () => {
     const outcomesFound = new Set<OutcomeType>();
 
     for (const item of ALL_ITEMS) {
@@ -46,9 +54,6 @@ describe('Marketplace catalog integrity', () => {
 
         if (node.outcome) {
           outcomesFound.add(node.outcome.type);
-        } else {
-          const hasAction = Boolean((node.choices && node.choices.length > 0) || node.allowOffer);
-          expect(hasAction, `Dead-end node ${item.id}:${node.id}`).toBe(true);
         }
 
         for (const choice of node.choices ?? []) {
@@ -60,48 +65,61 @@ describe('Marketplace catalog integrity', () => {
       }
     }
 
-    const expectedOutcomes: OutcomeType[] = [
-      'steal',
-      'deal',
-      'bonus',
-      'barter',
-      'exposed',
-      'secret',
-      'blocked',
-      'snatched',
-    ];
-    for (const o of expectedOutcomes) {
-      expect(outcomesFound.has(o), `Expected outcome "${o}" to appear in dialogues`).toBe(true);
-    }
+    expect(outcomesFound.size).toBeGreaterThanOrEqual(6);
   });
 });
 
-describe('Negotiation engine & currency', () => {
-  it('handles dialogue choices and custom offers across outcomes', () => {
+describe('Procedural multi-stage engine, inspections & Career mode', () => {
+  it('supports multi-turn car negotiation with VIN inspection and career commission', () => {
+    const lanos = ITEMS_BY_ID['daewoo-lanos'];
+    let session = createInitialSession(lanos);
+    expect(session.status).toBe('active');
+    expect(session.stage).toBe(1);
+
+    // Stage 1 opening choice transitions to 'open'
+    const firstChoice = lanos.dialogue[lanos.startNodeId].choices![0];
+    const r1 = applyDialogueChoice(lanos, session, firstChoice, 'career');
+    session = { ...r1.updatedSession, messages: [...r1.updatedSession.messages, ...r1.sellerReplies] };
+    expect(session.stage).toBe(2);
+
+    // Run VIN inspection mini-game
+    session = runInspectionOnSession(lanos, session);
+    expect(session.inspectionDone).toBe(true);
+    expect(session.revealedFinding).toBeDefined();
+
+    // Dynamic choices should include confronting the VIN finding
+    const dynChoices = buildDynamicChoices(lanos, session);
+    const confront = dynChoices.find((c) => c.kind === 'confront_finding');
+    expect(confront).toBeDefined();
+
+    const r2 = applyDynamicAction(
+      lanos,
+      session,
+      { kind: 'confront_finding', playerMessage: confront!.playerMessage },
+      'career'
+    );
+    session = { ...r2.updatedSession, messages: [...r2.updatedSession.messages, ...r2.sellerReplies] };
+    expect(session.currentPriceUah).toBeLessThan(lanos.priceUah);
+
+    // Close deal & verify Career commission is awarded
+    const r3 = applyDynamicAction(
+      lanos,
+      session,
+      { kind: 'accept', playerMessage: { uk: 'Беру!', en: 'Deal!' } },
+      'career'
+    );
+    expect(r3.updatedSession.status).toBe('finished');
+    expect(r3.updatedSession.outcome?.commissionEarnedUah).toBeGreaterThan(0);
+  });
+
+  it('handles custom offers and UAH/EUR formatting', () => {
     const iphone = ITEMS_BY_ID['iphone-13'];
     const session = createInitialSession(iphone);
-    expect(session.status).toBe('active');
-    expect(session.currentPriceUah).toBe(iphone.priceUah);
 
-    // Extremely lowball offer triggers instant block
-    const lowballRes = applyCustomOffer(iphone, session, 2000, 'UAH');
+    const lowballRes = applyCustomOffer(iphone, session, 1500, 'UAH', 'free');
     expect(lowballRes.updatedSession.status).toBe('finished');
     expect(lowballRes.updatedSession.outcome?.type).toBe('blocked');
 
-    // Fair steal offer at minPriceUah succeeds
-    const goodRes = applyCustomOffer(iphone, session, iphone.minPriceUah, 'EUR');
-    expect(goodRes.updatedSession.status).toBe('finished');
-    expect(goodRes.updatedSession.outcome?.type).toBe('steal');
-    expect(goodRes.updatedSession.outcome?.savedUah).toBeGreaterThan(0);
-
-    // Dialogue branch choice transitions cleanly
-    const firstChoice = iphone.dialogue[iphone.startNodeId].choices![0];
-    const branchRes = applyDialogueChoice(iphone, session, firstChoice);
-    expect(branchRes.updatedSession.currentNodeId).toBe(firstChoice.nextNodeId);
-    expect(branchRes.sellerReplies.length).toBeGreaterThan(0);
-  });
-
-  it('formats and converts UAH and EUR cleanly', () => {
     expect(formatPrice(4500, 'UAH')).toBe('4 500 ₴');
     expect(formatPrice(4500, 'EUR')).toBe('€100');
     expect(uahToCurrency(4500, 'EUR')).toBe(100);

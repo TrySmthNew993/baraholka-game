@@ -33,10 +33,16 @@ export function formatSavings(uah: number, currency: Currency): string {
 export function getOfferStep(baseUah: number, currency: Currency): number {
   if (currency === 'EUR') {
     const eur = uahToCurrency(baseUah, 'EUR');
+    if (eur >= 50000) return 1000;
+    if (eur >= 10000) return 250;
+    if (eur >= 2000) return 50;
     if (eur >= 200) return 5;
     if (eur >= 60) return 2;
     return 1;
   }
+  if (baseUah >= 2000000) return 25000;
+  if (baseUah >= 500000) return 10000;
+  if (baseUah >= 100000) return 2500;
   if (baseUah >= 10000) return 200;
   if (baseUah >= 3000) return 100;
   return 50;

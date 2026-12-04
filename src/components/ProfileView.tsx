@@ -1,14 +1,35 @@
-import { Award, Globe, RotateCcw, Sparkles, Trophy, Wallet } from 'lucide-react';
-import type { Currency, GameState, Language, OutcomeType } from '../types/game';
-import { UI, t } from '../i18n/translations';
-import { formatSavings } from '../utils/currency';
+import {
+  Award,
+  Briefcase,
+  CheckCircle2,
+  Globe,
+  Lock,
+  RotateCcw,
+  Sparkles,
+  Trophy,
+  Wallet,
+} from 'lucide-react';
+import type {
+  Currency,
+  GameMode,
+  ItemTier,
+  Language,
+  ModeProgress,
+  OutcomeType,
+} from '../types/game';
+import { CAREER_TIER_REQUIREMENTS, UI, t } from '../i18n/translations';
+import { formatPrice, formatSavings } from '../utils/currency';
 
 interface ProfileViewProps {
-  state: GameState;
+  lang: Language;
+  currency: Currency;
+  mode: GameMode;
+  progress: ModeProgress;
   totalItems: number;
   onSetLanguage: (lang: Language) => void;
   onSetCurrency: (currency: Currency) => void;
-  onResetAll: () => void;
+  onSetMode: (mode: GameMode) => void;
+  onResetCurrentMode: () => void;
 }
 
 const ALL_OUTCOMES: OutcomeType[] = [
@@ -22,24 +43,28 @@ const ALL_OUTCOMES: OutcomeType[] = [
   'snatched',
 ];
 
+const TIERS: ItemTier[] = [1, 2, 3, 4];
+
 export function ProfileView({
-  state,
+  lang,
+  currency,
+  mode,
+  progress,
   totalItems,
   onSetLanguage,
   onSetCurrency,
-  onResetAll,
+  onSetMode,
+  onResetCurrentMode,
 }: ProfileViewProps) {
-  const { language: lang, currency } = state;
-
   const currentRank =
     [...UI.profile.ranks]
       .reverse()
-      .find((r) => state.completedItemIds.length >= r.minDeals) ??
+      .find((r) => progress.completedItemIds.length >= r.minDeals) ??
     UI.profile.ranks[0];
 
   const handleReset = () => {
     if (window.confirm(t(UI.profile.resetConfirm, lang))) {
-      onResetAll();
+      onResetCurrentMode();
     }
   };
 
@@ -48,11 +73,15 @@ export function ProfileView({
       <header className="bg-[#002f34] text-white px-4 pt-4 pb-6 shrink-0">
         <div className="flex items-center gap-3">
           <div className="w-13 h-13 rounded-2xl bg-[#23e5db] text-[#002f34] flex items-center justify-center shadow-sm shrink-0">
-            <Trophy className="w-7 h-7" />
+            {mode === 'career' ? (
+              <Briefcase className="w-7 h-7" />
+            ) : (
+              <Trophy className="w-7 h-7" />
+            )}
           </div>
           <div className="min-w-0">
             <p className="text-[11px] uppercase tracking-wider text-teal-200 font-bold">
-              {t(UI.profile.rankTitle, lang)}
+              {t(UI.profile.rankTitle, lang)} · {t(UI.modes[mode], lang)}
             </p>
             <h1 className="text-[19px] font-extrabold leading-tight truncate">
               {currentRank[lang]}
@@ -60,37 +89,112 @@ export function ProfileView({
           </div>
         </div>
 
-        {/* 3 Key Stats */}
         <div className="grid grid-cols-3 gap-2 mt-4">
           <div className="bg-white/10 border border-white/10 rounded-xl p-2.5">
             <p className="text-[10px] text-teal-200 font-semibold flex items-center gap-1">
               <Sparkles className="w-3 h-3" />
-              {t(UI.profile.stats.saved, lang)}
+              {mode === 'career'
+                ? t(UI.modes.capital, lang)
+                : t(UI.profile.stats.saved, lang)}
             </p>
-            <p className="text-[15px] font-black text-white mt-0.5 truncate">
-              {formatSavings(state.totalSavedUah, currency)}
+            <p className="text-[14px] font-black text-white mt-0.5 truncate">
+              {formatSavings(
+                mode === 'career'
+                  ? progress.careerCapitalUah
+                  : progress.totalSavedUah,
+                currency
+              )}
             </p>
           </div>
           <div className="bg-white/10 border border-white/10 rounded-xl p-2.5">
             <p className="text-[10px] text-teal-200 font-semibold">
               {t(UI.profile.stats.completed, lang)}
             </p>
-            <p className="text-[15px] font-black text-white mt-0.5">
-              {state.completedItemIds.length}/{totalItems}
+            <p className="text-[14px] font-black text-white mt-0.5">
+              {progress.completedItemIds.length}/{totalItems}
             </p>
           </div>
           <div className="bg-white/10 border border-white/10 rounded-xl p-2.5">
             <p className="text-[10px] text-teal-200 font-semibold">
               {t(UI.profile.stats.endings, lang)}
             </p>
-            <p className="text-[15px] font-black text-white mt-0.5">
-              {state.unlockedOutcomes.length}/{ALL_OUTCOMES.length}
+            <p className="text-[14px] font-black text-white mt-0.5">
+              {progress.unlockedOutcomes.length}/{ALL_OUTCOMES.length}
             </p>
           </div>
         </div>
       </header>
 
       <div className="flex-1 overflow-y-auto px-3.5 py-4 space-y-4">
+        {/* Game Mode Switcher */}
+        <section className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+          <h2 className="text-[13px] font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
+            <Briefcase className="w-4 h-4" />
+            {t(UI.profile.modeSwitch, lang)}
+          </h2>
+
+          <div className="grid grid-cols-2 gap-2">
+            {(['free', 'career'] as GameMode[]).map((m) => {
+              const active = mode === m;
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => onSetMode(m)}
+                  className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                    active
+                      ? 'bg-[#002f34] text-white border-[#002f34] shadow-xs'
+                      : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <p className="text-[13px] font-extrabold">
+                    {m === 'free' ? '🎮 ' : '💼 '}
+                    {t(UI.modes[m], lang)}
+                  </p>
+                  <p
+                    className={`text-[11px] mt-1 leading-snug ${
+                      active ? 'text-teal-100' : 'text-slate-500'
+                    }`}
+                  >
+                    {m === 'free'
+                      ? t(UI.modes.freeDesc, lang)
+                      : t(UI.modes.careerDesc, lang)}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+
+          {mode === 'career' && (
+            <div className="mt-3 pt-3 border-t border-slate-100 space-y-1.5">
+              {TIERS.map((tier) => {
+                const req = CAREER_TIER_REQUIREMENTS[tier];
+                const unlocked = progress.careerCapitalUah >= req;
+                return (
+                  <div
+                    key={tier}
+                    className={`flex items-center justify-between text-[11.5px] px-2.5 py-1.5 rounded-lg ${
+                      unlocked
+                        ? 'bg-emerald-50 text-emerald-900'
+                        : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 font-semibold">
+                      {unlocked ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5 text-slate-400" />
+                      )}
+                      {t(UI.modes.tiers[tier], lang)}
+                    </span>
+                    <span className="font-bold">{formatPrice(req, currency)}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
         {/* Language & Currency Switcher Card */}
         <section className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
           <h2 className="text-[13px] font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
@@ -171,7 +275,7 @@ export function ProfileView({
 
           <div className="grid grid-cols-2 gap-2">
             {ALL_OUTCOMES.map((type) => {
-              const unlocked = state.unlockedOutcomes.includes(type);
+              const unlocked = progress.unlockedOutcomes.includes(type);
               const meta = UI.outcomes[type];
               return (
                 <div
@@ -197,7 +301,6 @@ export function ProfileView({
           </div>
         </section>
 
-        {/* Reset Progress */}
         <button
           type="button"
           onClick={handleReset}

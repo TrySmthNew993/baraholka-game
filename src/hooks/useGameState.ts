@@ -1,23 +1,35 @@
 import { useCallback, useEffect, useState } from 'react';
 import type {
   Currency,
+  GameMode,
   GameState,
   Language,
+  ModeProgress,
   NegotiationSession,
   OutcomeType,
 } from '../types/game';
 
-const STORAGE_KEY = 'baraholka_pro_state_v1';
+const STORAGE_KEY = 'baraholka_pro_state_v2';
+
+function createEmptyProgress(): ModeProgress {
+  return {
+    favorites: [],
+    sessions: {},
+    unlockedOutcomes: [],
+    completedItemIds: [],
+    totalSavedUah: 0,
+    dealsClosed: 0,
+    careerCapitalUah: 0,
+    careerCommissionUah: 0,
+  };
+}
 
 const DEFAULT_STATE: GameState = {
   language: 'uk',
   currency: 'UAH',
-  favorites: [],
-  sessions: {},
-  unlockedOutcomes: [],
-  completedItemIds: [],
-  totalSavedUah: 0,
-  dealsClosed: 0,
+  mode: 'free',
+  free: createEmptyProgress(),
+  career: createEmptyProgress(),
 };
 
 function loadInitialState(): GameState {
@@ -28,10 +40,8 @@ function loadInitialState(): GameState {
     return {
       ...DEFAULT_STATE,
       ...parsed,
-      favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
-      sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
-      unlockedOutcomes: Array.isArray(parsed.unlockedOutcomes) ? parsed.unlockedOutcomes : [],
-      completedItemIds: Array.isArray(parsed.completedItemIds) ? parsed.completedItemIds : [],
+      free: { ...createEmptyProgress(), ...(parsed.free ?? {}) },
+      career: { ...createEmptyProgress(), ...(parsed.career ?? {}) },
     };
   } catch {
     return DEFAULT_STATE;
@@ -47,12 +57,14 @@ function recomputeStats(
   const completedSet = new Set<string>(prevCompleted);
   let totalSavedUah = 0;
   let dealsClosed = 0;
+  let careerCommissionUah = 0;
 
   for (const s of Object.values(sessions)) {
     if (s.status === 'finished' && s.outcome) {
       outcomeSet.add(s.outcome.type);
       completedSet.add(s.itemId);
       totalSavedUah += s.outcome.savedUah;
+      careerCommissionUah += s.outcome.commissionEarnedUah ?? 0;
       if (s.outcome.type !== 'blocked' && s.outcome.type !== 'snatched') {
         dealsClosed += 1;
       }
@@ -64,6 +76,8 @@ function recomputeStats(
     completedItemIds: Array.from(completedSet),
     totalSavedUah,
     dealsClosed,
+    careerCapitalUah: careerCommissionUah,
+    careerCommissionUah,
   };
 }
 
@@ -86,67 +100,63 @@ export function useGameState() {
     setState((prev) => ({ ...prev, currency }));
   }, []);
 
+  const setMode = useCallback((mode: GameMode) => {
+    setState((prev) => ({ ...prev, mode }));
+  }, []);
+
   const toggleFavorite = useCallback((itemId: string) => {
     setState((prev) => {
-      const exists = prev.favorites.includes(itemId);
+      const m = prev.mode;
+      const cur = prev[m];
+      const exists = cur.favorites.includes(itemId);
       const favorites = exists
-        ? prev.favorites.filter((id) => id !== itemId)
-        : [...prev.favorites, itemId];
-      return { ...prev, favorites };
+        ? cur.favorites.filter((id) => id !== itemId)
+        : [...cur.favorites, itemId];
+      return { ...prev, [m]: { ...cur, favorites } };
     });
   }, []);
 
   const upsertSession = useCallback((session: NegotiationSession) => {
     setState((prev) => {
+      const m = prev.mode;
+      const cur = prev[m];
       const nextSessions = {
-        ...prev.sessions,
+        ...cur.sessions,
         [session.itemId]: session,
       };
       const stats = recomputeStats(
         nextSessions,
-        prev.unlockedOutcomes,
-        prev.completedItemIds
+        cur.unlockedOutcomes,
+        cur.completedItemIds
       );
       return {
         ...prev,
-        sessions: nextSessions,
-        ...stats,
+        [m]: {
+          ...cur,
+          sessions: nextSessions,
+          ...stats,
+        },
       };
     });
   }, []);
 
-  const deleteSession = useCallback((itemId: string) => {
-    setState((prev) => {
-      const nextSessions = { ...prev.sessions };
-      delete nextSessions[itemId];
-      const stats = recomputeStats(
-        nextSessions,
-        prev.unlockedOutcomes,
-        prev.completedItemIds
-      );
-      return {
-        ...prev,
-        sessions: nextSessions,
-        ...stats,
-      };
-    });
-  }, []);
-
-  const resetAll = useCallback(() => {
+  const resetCurrentMode = useCallback(() => {
     setState((prev) => ({
-      ...DEFAULT_STATE,
-      language: prev.language,
-      currency: prev.currency,
+      ...prev,
+      [prev.mode]: createEmptyProgress(),
     }));
   }, []);
 
+  const activeProgress = state[state.mode];
+
   return {
     state,
+    activeProgress,
     setLanguage,
     setCurrency,
+    setMode,
     toggleFavorite,
     upsertSession,
-    deleteSession,
-    resetAll,
+    resetCurrentMode,
   };
 }

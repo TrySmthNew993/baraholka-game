@@ -1,5 +1,6 @@
 export type Language = 'uk' | 'en';
 export type Currency = 'UAH' | 'EUR';
+export type GameMode = 'free' | 'career';
 
 export interface LocalizedText {
   uk: string;
@@ -9,10 +10,15 @@ export interface LocalizedText {
 export type CategoryId =
   | 'all'
   | 'electronics'
+  | 'cars'
+  | 'real_estate'
   | 'home'
   | 'fashion'
   | 'hobby'
   | 'vintage';
+
+export type ItemClass = 'budget' | 'mid' | 'luxury';
+export type ItemTier = 1 | 2 | 3 | 4;
 
 export type ConditionId = 'like_new' | 'good' | 'fair' | 'for_parts';
 
@@ -53,6 +59,21 @@ export type ChoiceTone =
   | 'walkaway'
   | 'accept';
 
+export type InspectionType = 'vin' | 'registry' | 'tech_diag' | 'detail_scan';
+
+export interface InspectionFinding {
+  id: string;
+  severity: 'clean' | 'minor' | 'major' | 'scam';
+  title: LocalizedText;
+  detail: LocalizedText;
+  /** Extra discount % unlocked when confronting seller with this finding */
+  leveragePct: number;
+  /** Player's confrontation message */
+  confrontMessage: LocalizedText;
+  /** Seller's reaction to being confronted */
+  sellerReaction: LocalizedText;
+}
+
 export interface SellerProfile {
   name: LocalizedText;
   avatarColor: string;
@@ -70,9 +91,7 @@ export interface DialogueOutcome {
   type: OutcomeType;
   title: LocalizedText;
   summary: LocalizedText;
-  /** Final price in UAH (0 for exposed/blocked/snatched/free secret, or overridden by currentPrice) */
   finalPriceUah?: number;
-  /** Bonus value in UAH to add to savings if outcome is bonus/barter/secret */
   bonusValueUah?: number;
 }
 
@@ -80,31 +99,20 @@ export interface DialogueChoice {
   id: string;
   tone: ChoiceTone;
   label: LocalizedText;
-  /** Exact message text sent by player in chat */
   playerMessage: LocalizedText;
-  /** Next node id */
   nextNodeId: string;
-  /** How much seller patience changes (-40 to +25) */
   patienceDelta?: number;
-  /** Percentage or fixed UAH discount seller applies on entering nextNode (negative = cheaper) */
   priceDeltaPct?: number;
-  /** Minimum patience required to show or succeed; if patience falls <= 0, triggers auto-block */
   risky?: boolean;
 }
 
 export interface DialogueNode {
   id: string;
-  /** Seller reply shown when reaching this node */
   sellerMessage: LocalizedText;
-  /** Optional second quick follow-up bubble from seller */
   sellerFollowUp?: LocalizedText;
-  /** Choices available to player at this node */
   choices?: DialogueChoice[];
-  /** Whether player can use the custom "Make an Offer" slider on this node */
   allowOffer?: boolean;
-  /** If set, reaching this node ends the negotiation with this outcome */
   outcome?: DialogueOutcome;
-  /** Override seller price to a % of original listing price */
   setPricePct?: number;
 }
 
@@ -112,11 +120,10 @@ export interface MarketplaceItem {
   id: string;
   title: LocalizedText;
   category: Exclude<CategoryId, 'all'>;
-  /** Base listing price in UAH */
+  itemClass?: ItemClass;
+  tier?: ItemTier;
   priceUah: number;
-  /** Hidden realistic floor price in UAH where seller agrees */
   minPriceUah: number;
-  /** Price threshold (UAH) at or below which a deal counts as a "Steal" trophy */
   stealPriceUah: number;
   condition: ConditionId;
   location: LocalizedText;
@@ -124,12 +131,18 @@ export interface MarketplaceItem {
   views: number;
   tags: ItemTag[];
   description: LocalizedText;
-  /** Subtle hint shown if player inspects carefully */
   clueHint: LocalizedText;
   image: string;
   seller: SellerProfile;
+  /** Optional hand-crafted dialogue nodes (used as Opening/Flavor + fallback) */
   dialogue: Record<string, DialogueNode>;
   startNodeId: string;
+  /** Optional custom inspection findings for this specific item */
+  customFindings?: InspectionFinding[];
+  /** Optional bonus item name the seller can throw in */
+  bonusGiftName?: LocalizedText;
+  /** Optional barter item suggestion */
+  barterTargetName?: LocalizedText;
 }
 
 export interface ChatMessage {
@@ -143,6 +156,26 @@ export interface ChatMessage {
 
 export interface NegotiationSession {
   itemId: string;
+  /** Procedural session seed for replay variety */
+  seed: number;
+  /** Current stage (1..5+) */
+  stage: number;
+  /** Total dialogue turns taken */
+  turns: number;
+  /** Dynamic mood/urgency modifier rolled for this run */
+  urgencyBonus: number;
+  /** Whether inspection mini-game has been run */
+  inspectionDone: boolean;
+  /** Finding revealed by the inspection mini-game */
+  revealedFinding?: InspectionFinding;
+  /** Whether player already confronted seller with the finding */
+  confrontedFinding?: boolean;
+  /** Whether walk-away bluff was already used */
+  walkawayUsed?: boolean;
+  /** Whether a random mid-chat event already fired */
+  eventFired?: boolean;
+  /** Effective floor price for this specific replay run */
+  effectiveMinPriceUah: number;
   currentNodeId: string;
   currentPriceUah: number;
   patience: number; // 0-100
@@ -156,19 +189,28 @@ export interface NegotiationSession {
     finalPriceUah: number;
     savedUah: number;
     discountPct: number;
+    commissionEarnedUah?: number;
     completedAt: number;
   };
   updatedAt: number;
 }
 
-export interface GameState {
-  language: Language;
-  currency: Currency;
+export interface ModeProgress {
   favorites: string[];
   sessions: Record<string, NegotiationSession>;
-  /** Best outcome achieved per item (persisted even if player replays) */
   unlockedOutcomes: OutcomeType[];
   completedItemIds: string[];
   totalSavedUah: number;
   dealsClosed: number;
+  /** Career mode capital & commission tracking */
+  careerCapitalUah: number;
+  careerCommissionUah: number;
+}
+
+export interface GameState {
+  language: Language;
+  currency: Currency;
+  mode: GameMode;
+  free: ModeProgress;
+  career: ModeProgress;
 }
