@@ -78,14 +78,28 @@ export function SellView({
   const [honestListing, setHonestListing] = useState(true);
   const [activeBuyerId, setActiveBuyerId] = useState<string | null>(null);
 
+  const soldItemIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const bs of Object.values(buyerSessions)) {
+      if (bs.status === 'sold') set.add(bs.sellItemId);
+    }
+    return set;
+  }, [buyerSessions]);
+
   const purchasedItems = useMemo(
-    () => buildPurchasedSellables(sessions, itemsById),
-    [sessions, itemsById]
+    () =>
+      buildPurchasedSellables(sessions, itemsById).filter(
+        (i) => !soldItemIds.has(i.id)
+      ),
+    [sessions, itemsById, soldItemIds]
   );
 
   const allSellables = useMemo(
-    () => [...purchasedItems, ...READY_TO_SELL_ITEMS],
-    [purchasedItems]
+    () => [
+      ...purchasedItems,
+      ...READY_TO_SELL_ITEMS.filter((i) => !soldItemIds.has(i.id)),
+    ],
+    [purchasedItems, soldItemIds]
   );
 
   const filtered = useMemo(() => {
