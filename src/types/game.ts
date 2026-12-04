@@ -208,6 +208,11 @@ export interface SellableItem {
   /** Hidden flaw if legality === 'gray_sketchy' */
   hiddenFlaw?: LocalizedText;
   fromPurchased?: boolean;
+  isCustom?: boolean;
+  category?: Exclude<CategoryId, 'all'>;
+  condition?: ConditionId;
+  description?: LocalizedText;
+  location?: LocalizedText;
 }
 
 export interface BuyerSession {
@@ -243,6 +248,8 @@ export interface ModeProgress {
   /** Player selling / reselling sessions & profit */
   buyerSessions: Record<string, BuyerSession>;
   totalResellProfitUah: number;
+  /** Player-created custom items to sell */
+  customSellables?: SellableItem[];
 }
 
 export interface GameState {
