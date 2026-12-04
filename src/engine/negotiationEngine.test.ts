@@ -14,14 +14,14 @@ import { formatPrice, uahToCurrency, currencyToUah } from '../utils/currency';
 import type { OutcomeType } from '../types/game';
 
 describe('Marketplace v2 catalog integrity', () => {
-  it('contains 65 unique items including 11 cars and 6 apartments with real photos', () => {
-    expect(ALL_ITEMS.length).toBeGreaterThanOrEqual(65);
+  it('contains 72 unique items including 18 cars and 6 apartments with real photos', () => {
+    expect(ALL_ITEMS.length).toBeGreaterThanOrEqual(72);
     const ids = new Set(ALL_ITEMS.map((i) => i.id));
     expect(ids.size).toBe(ALL_ITEMS.length);
 
     const cars = ALL_ITEMS.filter((i) => i.category === 'cars');
     const flats = ALL_ITEMS.filter((i) => i.category === 'real_estate');
-    expect(cars.length).toBe(11);
+    expect(cars.length).toBe(18);
     expect(flats.length).toBe(6);
 
     for (const item of ALL_ITEMS) {
