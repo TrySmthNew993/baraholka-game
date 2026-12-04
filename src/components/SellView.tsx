@@ -25,8 +25,10 @@ import {
   READY_TO_SELL_ITEMS,
 } from '../data/sellCatalog';
 import {
+  applyPostSaleAction,
   applySellerAction,
   createBuyerSession,
+  type PostSaleReplyAction,
   type SellerReplyAction,
 } from '../engine/sellingEngine';
 import { formatPrice, getOfferStep, uahToCurrency, currencyToUah } from '../utils/currency';
@@ -150,6 +152,13 @@ export function SellView({
     onUpsertBuyerSession(updated);
   };
 
+  const handlePostSaleAction = (action: PostSaleReplyAction) => {
+    if (!activeBuyerSession || activeBuyerSession.postSaleState !== 'questioning')
+      return;
+    const updated = applyPostSaleAction(activeBuyerSession, action, currency);
+    onUpsertBuyerSession(updated);
+  };
+
   const handleFindAnotherBuyer = () => {
     if (!activeBuyerSession || !activeSellItem) return;
     const nextBs = createBuyerSession(
@@ -251,58 +260,103 @@ export function SellView({
             );
           })}
 
-          {isFinished && (
-            <div
-              className={`rounded-2xl p-4 border shadow-sm animate-pop-in ${
-                activeBuyerSession.status === 'sold'
-                  ? 'bg-emerald-50 border-emerald-200'
-                  : 'bg-rose-50 border-rose-200'
-              }`}
-            >
-              <p className="text-[15px] font-black text-slate-900">
-                {activeBuyerSession.status === 'sold'
-                  ? lang === 'uk'
-                    ? '💰 Продано!'
-                    : '💰 Sold!'
-                  : activeBuyerSession.status === 'busted'
-                  ? lang === 'uk'
-                    ? '🚨 Вас викрили!'
-                    : '🚨 Busted!'
-                  : lang === 'uk'
-                  ? '🚶 Покупець пішов'
-                  : '🚶 Buyer Walked'}
+          {isFinished && activeBuyerSession.postSaleState === 'questioning' ? (
+            <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 space-y-2 animate-pop-in">
+              <p className="text-[12.5px] font-extrabold text-amber-950">
+                🤨{' '}
+                {lang === 'uk'
+                  ? 'Покупець повернувся з претензією! Як відповісте?'
+                  : 'Buyer texted back with questions! How do you respond?'}
               </p>
-              {activeBuyerSession.profitUah !== undefined && (
-                <p
-                  className={`text-[14px] font-extrabold mt-1 ${
-                    activeBuyerSession.profitUah >= 0
-                      ? 'text-emerald-700'
-                      : 'text-rose-700'
-                  }`}
-                >
-                  {lang === 'uk' ? 'Чистий профіт: ' : 'Net profit: '}
-                  {activeBuyerSession.profitUah >= 0 ? '+' : ''}
-                  {formatPrice(activeBuyerSession.profitUah, currency)}
-                </p>
-              )}
-              <div className="mt-3 flex gap-2">
+              <div className="space-y-1.5">
                 <button
                   type="button"
-                  onClick={handleFindAnotherBuyer}
-                  className="flex-1 py-2 px-3 rounded-xl bg-white border border-slate-300 text-slate-800 font-bold text-[12px] flex items-center justify-center gap-1.5 cursor-pointer"
+                  onClick={() => handlePostSaleAction('partial_refund')}
+                  className="w-full py-2 px-3 rounded-xl bg-white border border-amber-300 text-slate-800 font-bold text-[12px] text-left cursor-pointer hover:bg-amber-100/60"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>{lang === 'uk' ? 'Інший покупець' : 'Next Buyer'}</span>
+                  😇{' '}
+                  {lang === 'uk'
+                    ? 'Вибачитись і повернути 20% компенсації'
+                    : 'Apologize & send 20% partial refund'}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActiveBuyerId(null)}
-                  className="flex-1 py-2 px-3 rounded-xl bg-[#002f34] text-white font-bold text-[12px] cursor-pointer"
+                  onClick={() => handlePostSaleAction('gaslight_deny')}
+                  className="w-full py-2 px-3 rounded-xl bg-white border border-slate-300 text-slate-800 font-bold text-[12px] text-left cursor-pointer hover:bg-slate-50"
                 >
-                  {lang === 'uk' ? 'На склад' : 'Back to Stash'}
+                  🤷‍♂️{' '}
+                  {lang === 'uk'
+                    ? '«У мене все працювало! То ти сам зламав!»'
+                    : '"Worked fine for me! You broke it yourself!"'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePostSaleAction('block_after')}
+                  className="w-full py-2 px-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-bold text-[12px] text-left cursor-pointer hover:bg-rose-100"
+                >
+                  🚫{' '}
+                  {lang === 'uk'
+                    ? '«Поверненню не підлягає!» (Кинути в ЧС)'
+                    : '"Sold as-is, no returns!" (Block buyer)'}
                 </button>
               </div>
             </div>
+          ) : (
+            isFinished && (
+              <div
+                className={`rounded-2xl p-4 border shadow-sm animate-pop-in ${
+                  activeBuyerSession.status === 'sold'
+                    ? 'bg-emerald-50 border-emerald-200'
+                    : 'bg-rose-50 border-rose-200'
+                }`}
+              >
+                <p className="text-[15px] font-black text-slate-900">
+                  {activeBuyerSession.status === 'sold'
+                    ? lang === 'uk'
+                      ? '💰 Продано!'
+                      : '💰 Sold!'
+                    : activeBuyerSession.status === 'busted'
+                    ? lang === 'uk'
+                      ? '🚨 Вас викрили!'
+                      : '🚨 Busted!'
+                    : lang === 'uk'
+                    ? '🚶 Покупець пішов'
+                    : '🚶 Buyer Walked'}
+                </p>
+                {activeBuyerSession.profitUah !== undefined && (
+                  <p
+                    className={`text-[14px] font-extrabold mt-1 ${
+                      activeBuyerSession.profitUah >= 0
+                        ? 'text-emerald-700'
+                        : 'text-rose-700'
+                    }`}
+                  >
+                    {lang === 'uk' ? 'Чистий профіт: ' : 'Net profit: '}
+                    {activeBuyerSession.profitUah >= 0 ? '+' : ''}
+                    {formatPrice(activeBuyerSession.profitUah, currency)}
+                  </p>
+                )}
+                <div className="mt-3 flex gap-2">
+                  {activeBuyerSession.status !== 'sold' && (
+                    <button
+                      type="button"
+                      onClick={handleFindAnotherBuyer}
+                      className="flex-1 py-2 px-3 rounded-xl bg-white border border-slate-300 text-slate-800 font-bold text-[12px] flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>{lang === 'uk' ? 'Інший покупець' : 'Next Buyer'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveBuyerId(null)}
+                    className="flex-1 py-2 px-3 rounded-xl bg-[#002f34] text-white font-bold text-[12px] cursor-pointer"
+                  >
+                    {lang === 'uk' ? 'На склад' : 'Back to Stash'}
+                  </button>
+                </div>
+              </div>
+            )
           )}
         </div>
 
@@ -550,7 +604,9 @@ export function SellView({
                       {t(bs.buyerName, lang)} · {t(bs.title, lang)}
                     </p>
                     <p className="text-[11px] text-slate-500">
-                      {bs.status === 'active'
+                      {bs.postSaleState === 'questioning'
+                        ? `🤨 ${lang === 'uk' ? 'Питання після продажу!' : 'Post-sale question!'}`
+                        : bs.status === 'active'
                         ? `${lang === 'uk' ? 'Пропонує' : 'Offers'}: ${formatPrice(bs.buyerOfferUah, currency)}`
                         : bs.status === 'sold'
                         ? `💰 +${formatPrice(bs.profitUah ?? 0, currency)}`

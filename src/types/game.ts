@@ -232,6 +232,8 @@ export interface BuyerSession {
   messages: ChatMessage[];
   status: 'active' | 'sold' | 'walked' | 'busted';
   profitUah?: number;
+  postSaleState?: 'none' | 'questioning' | 'resolved';
+  hiddenFlaw?: LocalizedText;
   updatedAt: number;
 }
 
